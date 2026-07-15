@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OSINT OPS CENTER</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg:       #07090f;
+      --panel:    rgba(7, 9, 15, 0.92);
+      --border:   #142236;
+      --accent:   #29b6f6;
+      --green:    #00e676;
+      --orange:   #ff7043;
+      --red:      #ef5350;
+      --text:     #b8cfe0;
+      --dim:      #4a6a82;
+      --font:     'Courier New', 'Lucida Console', monospace;
+    }
+
+    html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); }
+
+    /* ── MAP ────────────────────────────────────── */
+    #map { position: fixed; inset: 0; z-index: 0; }
+
+    /* ── HEADER ─────────────────────────────────── */
+    #header {
+      position: fixed; top: 0; left: 0; right: 0; height: 42px; z-index: 200;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 14px;
+    }
+    .logo {
+      font-size: 13px; font-weight: bold; letter-spacing: 4px; color: var(--accent);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .logo-hex { font-size: 18px; opacity: 0.8; }
+    .hbar { display: flex; align-items: center; gap: 18px; font-size: 10px; color: var(--dim); letter-spacing: 1px; }
+    .live-dot {
+      display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+      background: var(--green); margin-right: 5px;
+      animation: blink 1.8s ease-in-out infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.25} }
+
+    /* ── SIDEBAR ─────────────────────────────────── */
+    #sidebar {
+      position: fixed; top: 42px; left: 0; bottom: 24px; width: 310px; z-index: 100;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+
+    .s-title {
+      padding: 9px 14px;
+      font-size: 9px; letter-spacing: 2px; color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      text-transform: uppercase;
+      flex-shrink: 0;
+    }
+
+    /* stats */
+    #stats {
+      display: flex; gap: 6px; padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .stat {
+      flex: 1; text-align: center;
+      background: rgba(41,182,246,0.05);
+      border: 1px solid var(--border);
+      border-radius: 3px; padding: 8px 2px;
+    }
+    .stat-n { font-size: 20px; font-weight: bold; color: var(--accent); }
+    .stat-l { font-size: 9px; color: var(--dim); letter-spacing: 1px; margin-top: 2px; }
+
+    /* brief */
+    #brief-wrap { flex-shrink: 0; border-bottom: 1px solid var(--border); }
+    #brief-status { padding: 10px 14px; font-size: 10px; color: var(--dim); }
+    #brief-text {
+      padding: 10px 14px; font-size: 10.5px; line-height: 1.8; color: #90b4c8;
+      max-height: 190px; overflow-y: auto; display: none;
+    }
+    #brief-text strong { color: var(--accent); }
+
+    /* feed */
+    #feed-wrap { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+    #feed-list { flex: 1; overflow-y: auto; }
+    .feed-item {
+      padding: 8px 14px; border-bottom: 1px solid #0c1620;
+      cursor: pointer; transition: background .12s;
+    }
+    .feed-item:hover { background: rgba(41,182,246,0.05); }
+    .feed-title {
+      font-size: 10.5px; color: var(--text); line-height: 1.4;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .feed-meta {
+      display: flex; justify-content: space-between;
+      font-size: 9px; color: var(--dim); margin-top: 3px;
+    }
+    .feed-src { color: #2a7abf; }
+
+    /* ── CONTROLS (top-right) ───────────────────── */
+    #controls {
+      position: fixed; top: 52px; right: 10px; z-index: 200;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .cbtn {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-family: var(--font); font-size: 10px; letter-spacing: 1px;
+      padding: 6px 12px; cursor: pointer; transition: border-color .15s, color .15s;
+      text-align: left;
+    }
+    .cbtn:hover { border-color: var(--accent); color: var(--accent); }
+    .cbtn.on  { border-color: var(--green); color: var(--green); }
+    #q-input {
+      background: var(--panel); border: 1px solid var(--border);
+      color: var(--text); font-family: var(--font); font-size: 10px;
+      padding: 6px 10px; width: 200px; outline: none;
+    }
+    #q-input:focus { border-color: var(--accent); }
+    #q-input::placeholder { color: var(--dim); }
+
+    /* ── FOOTER BAR ──────────────────────────────── */
+    #footer {
+      position: fixed; bottom: 0; left: 310px; right: 0; height: 24px; z-index: 200;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 12px; font-size: 9px; color: var(--dim); letter-spacing: 1px;
+    }
+
+    /* ── LEGEND (bottom-left, above footer) ──────── */
+    #legend {
+      position: fixed; bottom: 30px; left: 318px; z-index: 200;
+      background: var(--panel); border: 1px solid var(--border);
+      padding: 7px 12px; font-size: 9px; color: var(--dim); letter-spacing: 1px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .leg-row { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
+    /* ── LEAFLET POPUP DARK ──────────────────────── */
+    .leaflet-popup-content-wrapper {
+      background: #0d1825; border: 1px solid var(--border);
+      color: var(--text); border-radius: 3px;
+      font-family: var(--font); font-size: 11px; box-shadow: 0 4px 20px #000a;
+    }
+    .leaflet-popup-tip { background: #0d1825; }
+    .leaflet-popup-content { margin: 10px 14px; }
+    .leaflet-popup-content a { color: var(--accent); }
+    .lp-title { font-weight: bold; color: #c8dae8; margin-bottom: 6px; line-height: 1.4; }
+    .lp-meta  { font-size: 9px; color: var(--dim); margin-bottom: 6px; }
+
+    /* cluster override */
+    .marker-cluster-small, .marker-cluster-medium, .marker-cluster-large { background: transparent !important; }
+    .marker-cluster-small div, .marker-cluster-medium div, .marker-cluster-large div { background: transparent !important; }
+
+    /* scrollbar */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #1a3a5c; border-radius: 2px; }
+  </style>
+</head>
+<body>
+
+<!-- ── MAP ── -->
+<div id="map"></div>
+
+<!-- ── HEADER ── -->
+<div id="header">
+  <div class="logo"><span class="logo-hex">⬡</span> OSINT OPS CENTER</div>
+  <div class="hbar">
+    <span><span class="live-dot"></span>LIVE FEED</span>
+    <span id="ts">--:--:-- UTC</span>
+    <span id="region-lbl">GLOBAL</span>
+    <span id="src-lbl">GDELT · OPENSKY</span>
+  </div>
+</div>
+
+<!-- ── SIDEBAR ── -->
+<div id="sidebar">
+
+  <div class="s-title">Intelligence Brief</div>
+  <div id="brief-wrap">
+    <div id="brief-status">Generating analysis…</div>
+    <div id="brief-text"></div>
+  </div>
+
+  <div id="stats">
+    <div class="stat"><div class="stat-n" id="sn-ev">—</div><div class="stat-l">EVENTS</div></div>
+    <div class="stat"><div class="stat-n" id="sn-fl">—</div><div class="stat-l">FLIGHTS</div></div>
+    <div class="stat"><div class="stat-n" id="sn-sr">—</div><div class="stat-l">SOURCES</div></div>
+  </div>
+
+  <div class="s-title">Event Feed · Past 6 h</div>
+  <div id="feed-wrap">
+    <div id="feed-list"></div>
+  </div>
+
+</div>
+
+<!-- ── CONTROLS ── -->
+<div id="controls">
+  <input id="q-input" type="text" placeholder="Search events…" value="conflict military security attack sourcelang:english" />
+  <button class="cbtn on"  id="btn-fl"  onclick="toggleFlights()">✈  FLIGHTS  ON</button>
+  <button class="cbtn"     id="btn-ref" onclick="doRefresh()">↻  REFRESH</button>
+  <button class="cbtn"     onclick="resetRegion()">◎  GLOBAL VIEW</button>
+</div>
+
+<!-- ── LEGEND ── -->
+<div id="legend">
+  <div class="leg-row"><div class="dot" style="background:#ef5350;box-shadow:0 0 5px #ef535088"></div> HIGH TENSION</div>
+  <div class="leg-row"><div class="dot" style="background:#ff7043;box-shadow:0 0 5px #ff704388"></div> MODERATE</div>
+  <div class="leg-row"><div class="dot" style="background:#ffca28;box-shadow:0 0 5px #ffca2888"></div> LOW CONCERN</div>
+  <div class="leg-row"><div class="dot" style="background:#29b6f6;box-shadow:0 0 5px #29b6f688"></div> LIVE FLIGHT</div>
+</div>
+
+<!-- ── FOOTER ── -->
+<div id="footer">
+  <span>AUTO-REFRESH 5 MIN</span>
+  <span id="countdown">NEXT: 5:00</span>
+  <span id="coords">LAT — LON —</span>
+</div>
+
+<script>
+// ── COUNTRY CENTROIDS ──────────────────────────────────────────────────────────
+const CENTROIDS = {
+  "ukraine":[49.0,32.0],"russia":[61.0,105.0],"israel":[31.5,34.8],
+  "palestine":[31.9,35.2],"gaza":[31.4,34.3],"syria":[34.8,38.9],
+  "iraq":[33.2,43.7],"iran":[32.4,53.7],"afghanistan":[33.9,67.7],
+  "pakistan":[30.4,69.3],"india":[20.6,79.0],"china":[35.9,104.2],
+  "taiwan":[23.7,121.0],"north korea":[40.3,127.5],"south korea":[35.9,127.8],
+  "japan":[36.2,138.3],"united states":[37.1,-95.7],"united kingdom":[55.4,-3.4],
+  "france":[46.2,2.2],"germany":[51.2,10.5],"poland":[52.0,19.4],
+  "turkey":[38.9,35.2],"saudi arabia":[23.9,45.1],"yemen":[15.6,48.5],
+  "libya":[26.3,17.2],"sudan":[12.9,30.2],"ethiopia":[9.1,40.5],
+  "somalia":[6.0,46.2],"niger":[17.6,8.1],"mali":[17.6,-4.0],
+  "myanmar":[16.9,96.1],"venezuela":[6.4,-66.6],"colombia":[4.6,-74.1],
+  "mexico":[23.6,-102.6],"brazil":[-14.2,-51.9],"nigeria":[9.1,8.7],
+  "congo":[-4.0,21.8],"south africa":[-30.6,22.9],"australia":[-25.3,133.8],
+  "canada":[56.1,-106.3],"indonesia":[-0.8,113.9],"philippines":[12.9,121.8],
+  "bangladesh":[23.7,90.4],"egypt":[26.8,30.8],"morocco":[31.8,-7.1],
+  "algeria":[28.0,1.7],"haiti":[19.0,-72.3],"serbia":[44.0,21.0],
+  "armenia":[40.1,45.0],"azerbaijan":[40.4,47.9],"georgia":[42.3,43.4],
+  "belarus":[53.7,28.0],"moldova":[47.0,29.0],"thailand":[15.9,101.0],
+  "vietnam":[14.1,108.3],"cambodia":[12.6,104.9],"laos":[19.9,102.5],
+  "nepal":[28.4,84.1],"sri lanka":[7.9,80.8],"kenya":[0.0,37.9],
+  "tanzania":[-6.4,34.9],"mozambique":[-18.7,35.5],"zimbabwe":[-20.0,30.0],
+  "zambia":[-13.1,27.9],"angola":[-11.2,17.9],"cameroon":[3.8,11.5],
+  "chad":[15.5,18.7],"central african republic":[6.6,20.9],
+  "burkina faso":[12.4,-1.6],"senegal":[14.5,-14.5],"guinea":[11.0,-10.9],
+  "lebanon":[33.9,35.5],"jordan":[31.2,36.5],"kuwait":[29.3,47.5],
+  "qatar":[25.4,51.2],"uae":[23.4,53.8],"oman":[21.5,55.9],
+  "bahrain":[26.0,50.6],"haiti":[19.0,-72.3],"peru":[-9.2,-75.0],
+  "ecuador":[-1.8,-78.2],"bolivia":[-16.3,-63.6],"chile":[-35.7,-71.5],
+  "argentina":[-38.4,-63.6],"paraguay":[-23.4,-58.4],"uruguay":[-32.5,-55.8]
+};
+
+function centroid(country) {
+  if (!country) return null;
+  const lc = country.toLowerCase();
+  if (CENTROIDS[lc]) return CENTROIDS[lc];
+  for (const [k, v] of Object.entries(CENTROIDS)) {
+    if (lc.includes(k) || k.includes(lc)) return v;
+  }
+  return null;
+}
+
+// ── MAP INIT ──────────────────────────────────────────────────────────────────
+const map = L.map('map', { center: [25, 20], zoom: 3, zoomControl: false });
+
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap contributors © CARTO',
+  maxZoom: 18,
+  subdomains: 'abcd',
+}).addTo(map);
+
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+const clusterLayer = L.markerClusterGroup({
+  maxClusterRadius: 45,
+  iconCreateFunction: c => L.divIcon({
+    html: `<div style="
+      background:rgba(239,83,80,0.75);border:1px solid #ef5350;border-radius:50%;
+      width:34px;height:34px;display:flex;align-items:center;justify-content:center;
+      font-family:'Courier New';font-size:11px;font-weight:bold;color:#fff;
+      box-shadow:0 0 8px #ef535055;">${c.getChildCount()}</div>`,
+    className: '', iconSize: [34, 34],
+  }),
+});
+map.addLayer(clusterLayer);
+
+const flightLayer = L.layerGroup().addTo(map);
+
+// ── ICON FACTORIES ─────────────────────────────────────────────────────────────
+function eventIcon(tone) {
+  const t = parseFloat(tone) || 0;
+  const col = t < -5 ? '#ef5350' : t < -2 ? '#ff7043' : '#ffca28';
+  const sz  = t < -5 ? 12 : 9;
+  return L.divIcon({
+    html: `<div style="
+      background:${col};border:1px solid ${col};border-radius:50%;
+      width:${sz}px;height:${sz}px;
+      box-shadow:0 0 7px ${col}66;"></div>`,
+    className: '', iconSize: [sz, sz], iconAnchor: [sz/2, sz/2],
+  });
+}
+
+function flightIcon(heading) {
+  return L.divIcon({
+    html: `<div style="
+      width:8px;height:8px;background:#29b6f6;opacity:.75;
+      clip-path:polygon(50% 0%,0% 100%,50% 70%,100% 100%);
+      transform:rotate(${heading}deg);"></div>`,
+    className: '', iconSize: [8, 8], iconAnchor: [4, 4],
+  });
+}
+
+// ── STATE ─────────────────────────────────────────────────────────────────────
+let currentQuery  = 'conflict military security';
+let currentRegion = null;
+let showFlights   = true;
+let tickSeconds   = 300;
+let tickTimer     = null;
+
+// ── LOADERS ───────────────────────────────────────────────────────────────────
+async function loadEvents() {
+  try {
+    const r = await fetch(`/api/events?query=${encodeURIComponent(currentQuery)}`);
+    const d = await r.json();
+    const arts = d.articles || [];
+
+    clusterLayer.clearLayers();
+
+    let mapped = 0;
+    const domainSet = new Set();
+
+    for (const a of arts) {
+      // Backend now supplies lat/lon directly; fall back to centroid lookup
+      let lat = a.lat, lon = a.lon;
+      if (lat == null || lon == null) {
+        const coords = centroid(a.sourcecountry);
+        if (!coords) continue;
+        lat = coords[0] + (Math.random() - .5) * 2.5;
+        lon = coords[1] + (Math.random() - .5) * 2.5;
+      }
+      const tone = a.tone || 0;
+
+      const m = L.marker([lat, lon], { icon: eventIcon(tone) });
+      m.bindPopup(`
+        <div class="lp-title">${a.title || '(no title)'}</div>
+        <div class="lp-meta">${fmtDate(a.seendate)} · ${a.sourcecountry || '?'} · tone ${Number(tone).toFixed(1)}</div>
+        <a href="${a.url}" target="_blank" rel="noopener">Open source →</a>
+      `);
+      m.on('click', () => {
+        currentRegion = a.sourcecountry;
+        document.getElementById('region-lbl').textContent = (a.sourcecountry || '').toUpperCase();
+        loadBrief();
+      });
+
+      clusterLayer.addLayer(m);
+      domainSet.add(a.domain);
+      mapped++;
+    }
+
+    document.getElementById('sn-ev').textContent = mapped;
+    document.getElementById('sn-sr').textContent = domainSet.size;
+
+    renderFeed(arts.slice(0, 50));
+  } catch (e) {
+    console.error('events', e);
+  }
+}
+
+async function loadFlights() {
+  if (!showFlights) return;
+  try {
+    const b = map.getBounds();
+    const r = await fetch(
+      `/api/flights?lat_min=${b.getSouth().toFixed(1)}&lat_max=${b.getNorth().toFixed(1)}` +
+      `&lon_min=${b.getWest().toFixed(1)}&lon_max=${b.getEast().toFixed(1)}`
+    );
+    const d = await r.json();
+    flightLayer.clearLayers();
+
+    for (const f of (d.flights || [])) {
+      const m = L.marker([f.lat, f.lon], { icon: flightIcon(f.heading || 0) });
+      m.bindTooltip(
+        `${f.callsign || f.icao}  ·  ${f.country}  ·  ${Math.round(f.altitude)}m`,
+        { className: '', direction: 'top', offset: [0, -6] }
+      );
+      flightLayer.addLayer(m);
+    }
+
+    document.getElementById('sn-fl').textContent = (d.flights || []).length;
+  } catch (e) {
+    console.error('flights', e);
+  }
+}
+
+async function loadBrief() {
+  const s = document.getElementById('brief-status');
+  const t = document.getElementById('brief-text');
+  s.style.display = 'block';
+  t.style.display = 'none';
+  s.textContent = 'Generating AI analysis…';
+
+  try {
+    const rp = currentRegion ? `&region=${encodeURIComponent(currentRegion)}` : '';
+    const r = await fetch(`/api/brief?query=${encodeURIComponent(currentQuery)}${rp}`);
+    const d = await r.json();
+
+    s.style.display = 'none';
+    t.style.display = 'block';
+    t.innerHTML = (d.brief || 'No analysis available.').replace(/INTEL BRIEF —/g,
+      '<strong>INTEL BRIEF —</strong>');
+  } catch (e) {
+    s.textContent = 'Analysis unavailable.';
+  }
+}
+
+// ── FEED RENDER ───────────────────────────────────────────────────────────────
+function renderFeed(arts) {
+  document.getElementById('feed-list').innerHTML = arts.map(a => `
+    <div class="feed-item" onclick="window.open('${escUrl(a.url)}','_blank')">
+      <div class="feed-title">${esc(a.title || '(no title)')}</div>
+      <div class="feed-meta">
+        <span class="feed-src">${esc(a.domain || '')}</span>
+        <span>${esc(a.sourcecountry || '')}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ── UTILS ─────────────────────────────────────────────────────────────────────
+function fmtDate(raw) {
+  if (!raw) return '';
+  const s = String(raw);
+  // GDELT format: 20250715T120000Z
+  if (s.length >= 15) return `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)} ${s.slice(9,11)}:${s.slice(11,13)} UTC`;
+  return s;
+}
+
+function esc(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function escUrl(str) {
+  return String(str).replace(/"/g,'%22');
+}
+
+function nowUTC() {
+  return new Date().toUTCString().slice(17, 25) + ' UTC';
+}
+
+// ── CONTROLS ──────────────────────────────────────────────────────────────────
+function toggleFlights() {
+  showFlights = !showFlights;
+  const btn = document.getElementById('btn-fl');
+  if (showFlights) {
+    btn.textContent = '✈  FLIGHTS  ON';
+    btn.classList.add('on');
+    loadFlights();
+  } else {
+    btn.textContent = '✈  FLIGHTS  OFF';
+    btn.classList.remove('on');
+    flightLayer.clearLayers();
+    document.getElementById('sn-fl').textContent = '0';
+  }
+}
+
+function resetRegion() {
+  currentRegion = null;
+  document.getElementById('region-lbl').textContent = 'GLOBAL';
+  loadBrief();
+}
+
+async function doRefresh() {
+  document.getElementById('ts').textContent = nowUTC();
+  tickSeconds = 300;
+  await Promise.all([loadEvents(), loadFlights(), loadBrief()]);
+}
+
+// ── COUNTDOWN ─────────────────────────────────────────────────────────────────
+function startCountdown() {
+  clearInterval(tickTimer);
+  tickTimer = setInterval(() => {
+    tickSeconds--;
+    const m = Math.floor(tickSeconds / 60);
+    const s = String(tickSeconds % 60).padStart(2, '0');
+    document.getElementById('countdown').textContent = `NEXT: ${m}:${s}`;
+    if (tickSeconds <= 0) {
+      doRefresh();
+      tickSeconds = 300;
+    }
+  }, 1000);
+}
+
+// ── MAP EVENTS ────────────────────────────────────────────────────────────────
+map.on('mousemove', e => {
+  document.getElementById('coords').textContent =
+    `LAT ${e.latlng.lat.toFixed(2)}  LON ${e.latlng.lng.toFixed(2)}`;
+});
+
+map.on('moveend', () => { if (showFlights) loadFlights(); });
+
+// ── SEARCH ────────────────────────────────────────────────────────────────────
+document.getElementById('q-input').addEventListener('keydown', e => {
+  if (e.key === 'Enter') {
+    currentQuery = e.target.value.trim() || 'conflict military security';
+    doRefresh();
+  }
+});
+
+// ── BOOT ──────────────────────────────────────────────────────────────────────
+doRefresh();
+startCountdown();
+</script>
+</body>
+</html>
